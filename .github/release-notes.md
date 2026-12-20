@@ -1,49 +1,132 @@
-# v0.6.11
+# v0.6.12
 
-Android versionCode **79** · iOS buildNumber floor **79** · HarmonyOS versionCode **1000230**
+Android versionCode **80** · iOS buildNumber floor **80** · HarmonyOS versionCode **1000231**
 
 ## 中文
 
-- **会话搜索与 Timeline** · Android 和 iOS 的侧栏可以同时搜索会话标题和 Host 上的消息正文。向上滚动可加载更早的消息。新增只读 Harness Timeline，按最近更新查看任务树和报告，并自动展开到当前选中的任务。
-- **文件与通知** · Android 和 iOS 在文件查看器中显示下载和保存进度，任务通知与实时活动显示会话标题。iOS 可将 Host 上的图片保存到「照片」、将文件导出到「文件」，并支持预览 HEIC 和 HEIF 静态图片。
-- **离线文件** · Android 和 iOS 在空间允许时加密缓存已保存的文件，离线也能重新打开。Android 会核对已导出的副本，避免重复下载。工作区原件和 Office 预览 PDF 支持按网络限额分块传输。
-- **网关与自部署** · Host、桌面端和移动端使用所配 Server 返回的普通或 Pro 网关地址，支持自定义域名和端口。独立 CLI 可通过 `DSH_REMOTE_SERVER` 指定账号站点。
-- **工具调用** · Android 和 iOS 的工具卡片会显示执行进度和结果，点开可查看详情。命令预览优先显示工具提供的用途说明，方便判断这一步在做什么。
-- **Codex 与 ACP** · 实时回复和历史记录都能显示图片。修复 Codex 工作区图片预览重叠或重复的问题。新建 Codex 会话后，即使还没发送第一条消息，也可以在同一连接内切换到其他会话再切回来。重新打开 ACP 会话时，首条提示和历史消息不再重复追加到末尾。
-- **对话与侧栏** · 修复 Android 长对话上翻跳动和 iOS 处理含图片的 Codex 消息时可能崩溃的问题。轨迹记录显示日期，桌面侧栏默认使用简洁入口。
-- **鸿蒙** · 新建会话时可选择工作区。对话中可直接查看 Host 本地图片，点击文件卡片可在应用内预览文件。新增后台通知，修复图片读取卡住和通知清除后再次出现的问题。
-- **会话恢复** · 修复 Codex 历史记录与实时消息重叠时重复显示、ACP 分页加载时事件乱序，以及切换账号后旧的登录或刷新请求覆盖新状态的问题。
-- **连接稳定性** · 修复多会话同时加载列表时中继连接断开的问题。客户端会分别记住各条线路的回退状态，减少直连不稳定时反复重连。在不使用 glibc 的 Linux 系统上，或原生 WebRTC 子进程崩溃后，插件会回退到 werift。
-- **Host 与终端** · 适配 DeepSeek Harness 0.3 的设备中心和用户子代理中断操作。修复撤销设备信任与重连同时发生时的权限检查，统一 Codex 和工作区文件读取的路径限制，并修复终端退出和 WebSocket 预览关闭后资源未释放的问题。
-- **独立 P2P SDK** · [ds-harness-remote-p2p](https://github.com/liguobao/ds-harness-remote/tree/v0.6.11/packages/p2p) 让浏览器和 Node.js 使用同一把 `pairKey` 配对，按序收发文本和二进制消息。可使用共享信令服务或自部署信令服务。独立 SDK 仅支持 STUN 直连，不提供 TURN 或服务器中继。
+### Android 与 iOS
+
+- **选中后追问** · 长按助手回复，选中需要的文字，点「询问智能体」即可把它放进输入框。可以连续引用多段，展开或收起引用卡片，写好问题后再发送。Android 也可从系统选词菜单打开「询问智能体」。上传文件时新加的引用会留在下一条草稿里。
+- **跨段选择与复制** · 在 Android 或 iOS 17 及以上版本中，即使两段文字之间隔着工具卡片，也能直接跨段拖选同一轮回复的正文。较早的 iOS 版本可用选择面板。点回复底部的「复制」可复制整轮正文，不夹带工具输出。
+- **键盘与快捷操作** · 普通和展开的输入框都支持外接键盘按 Enter 发送。支持分叉的会话可直接从指定消息创建分支。归档 Harness 对话或删除快捷提示词后，6 秒内可撤销。
+- **DS-Bot 单聊** · Bot 忙碌时，每条新消息都能单独选「插话」或「排队」。队列可以折叠，翻看历史后可一键回到最新消息。
+- **长对话与图片** · 减少流式回复时的重复排版和搜索计算，优化文件预览。聊天图片可复用缓存，较大的 GIF 点按后再播放。修复附件缓存校验问题。
+- **压缩上下文** · 运行 `/compact` 时仍可发送普通消息，停止按钮会保留在聊天页。其他命令需等压缩结束后再执行。如果 Host 没有确认压缩结果，聊天页会保留提示。点击停止压缩后，即使马上切换会话，也不会误停新会话里的任务。
+- **视频与文件** · 工作区视频可在应用内播放。重播和保存时可复用已下载的视频，再次打开时可读取同一版本的加密缓存。Android 内置播放器无法播放时，可选择其他播放器。iOS 在系统确认保存后立即提示结果，无需等待缓存写入。
+- **外观与触感** · 现在有 13 套强调色可选，包括 Plum。高对比度可跟随系统或手动开关，改善选中文字、输入焦点、代码和终端的可读性。新增触感反馈开关，Android 同时遵循系统振动设置，减少页面切换时的振动。
+- **聊天界面** · 移除对话顶部的毛玻璃遮罩，修复工具调用折叠后仍露出一行文字的问题。Harness 时间线的进度条新增扫光动画。Android 侧栏可显示更长的名称。
+- **任务进度与审批** · 待处理收件箱里，运行中和已完成的任务更容易区分。中途打开会话也能看到模型重试进度，失败详情可长按复制。iOS 将待审批卡片移出滚动列表，避免自动滚动时点不中。
+- **滚动与连接** · Android 切换会话或聊天区域高度变化时，底部跟随和上翻阅读位置更稳定。两端都改进了切换网络后的连接恢复，限制后台重试，并在条件允许时从中继恢复直连。
+
+### 鸿蒙
+
+- **DS-Bot 与排队** · 可进入单聊和群聊，查看历史与流式回复。Bot 目前仅支持发送文字，连接只读 Host 时无法发送。普通会话的排队消息单独显示在输入框上方，Host 确认后可插队或移出。
+- **阅读与输入** · 可选中文字引用、折叠引用卡片、查看 Markdown 表格、整块复制代码，点击 Host 文件路径可跳到指定行。思考过程默认折叠。输入框新增拍照入口，Host 支持时还可上传文件。
+- **工作区与轨迹** · 可直接从工作区分组新建会话，长按复制完整目录。轨迹支持搜索和按类别筛选。修复切换智能体与 DS-Bot 时选中状态不刷新、会话分组残留和发送图片后重复显示的问题。
+- **会话切换** · 切换会话时清除待发图片，返回列表或重连后继续遵守 Bot 发送限制。斜杠命令不再误入待发队列。
+- **发送与重试** · Bot 未确认接收时保留草稿和引用。普通会话中，发送失败的消息可以逐条重试或丢弃。重试保留原文、图片和发送方式。主机确认收到后，消息会从失败列表移除。断开连接时会清空列表。
+- **图片顺序** · 同一张图多次出现时，后面的图片仍按原顺序显示。切换账号、主机或会话后，旧图片不会串到新会话。
+
+### Agent、Host 与多设备
+
+- **Agent** · 新增 GitHub Copilot CLI 文本对话。Antigravity 支持恢复会话、从指定消息分叉并同步运行状态。Android 和 iOS 修复切换模型提供商后 Codex 工作区会话和历史消息缺失的问题，支持发送长截图、查看子代理并在父子会话间跳转。待处理事项和通知显示子代理任务名。
+- **自部署与多设备** · 扫码配对时至少一端须已登记在部署者账号下。撤销配对后，双方需要重新扫码确认，单独登录不会恢复这段授权。可以同时连接多台 Host，撤销其中一台的配对后，再次连接它不会中断其他 Host。修复长设备名导致 Host 重启时无法加载信任记录的问题。
+- **Host 与登录** · 无界面 Host 可以在保留设备身份的情况下重新授权。扫码配对完成后，设置页会立即刷新登录状态。修复并发登录导致新凭据失效、退出后旧登录请求又恢复授权的问题。
+- **桌面体验** · 启动时减少重复的状态查询。桌面新增任务通知，跳转失败时仍保留未读状态。Windows 启动通过 npm 安装的原生 Codex 时不再弹出终端窗口。
+- **第三方插件授权** · 在 Host 的 Remote 设置中按插件查看和授权已核实的 RPC 方法。插件新增方法后需要再次授权。手动白名单移至「高级设置」，并附有[只读示例插件](https://github.com/liguobao/ds-harness-remote/tree/main/examples/dsh-rpc-demo)。修复编辑白名单时可能重新启用已停用授权的问题。
+- **蜂窝模式设置** · 成员名称和主机名分两行显示，右侧的权限菜单会随窗口变窄。本机 Agent 可切换权限，其他主机的成员只读。若无法确认能恢复原权限，系统会停用「全部放行」。并发保存设置时，各项改动不会再互相覆盖。
+- **DSH Go 蜂巢（实验性）** · 支持单聊、群聊、分派任务和恢复 Codex、ACP 会话。修复跨模型提供商和旧版 Antigravity 历史遗漏。移除成员或删除群会保留后端原始会话。建群期间删除该群，不再误报创建成功。
+- **蜂巢群发** · DSH Go 可分阶段加载 Agent 列表。在同一台 Host 上，Harness 加载技能目录后，DSH 和 Codex 仍可继续接收下一轮群发。
+- **蜂巢任务** · 回复出错、被截断或成员中途移除时，任务可重新分派。停止任务后，迟到的回复不会写入后续对话。旧请求超时也不会中断同一成员的新任务。
+- **macOS 直连** · 桌面自带的 Node 无法加载原生 WebRTC 时，插件会继续检查 Homebrew、nvm 和 fnm 等位置的独立 Node。若仍需回退到 werift，日志会说明原因。修正部分 Tailscale 子网路由被误标为局域网直连的问题。
+- **连接与模型共享** · 改善共享模型集中返回大量内容时的流式输出。ICE 配置为空或仅指定 TURN 时，不再自动使用内置的 Google STUN 服务。
 
 ## English
 
-- **Session search and Timeline** · On Android and iOS, search session titles and message text on the Host from the sidebar. Scroll up to load older messages. The new read-only Harness Timeline shows recent task trees and reports first and expands the path to the selected task.
-- **Files and notifications** · The Android and iOS file viewer shows download and save progress. Android task notifications and iOS Live Activities show conversation titles. On iOS, save images from the Host to Photos, export files to Files, and preview HEIC and HEIF stills.
-- **Offline files** · Android and iOS keep encrypted copies of saved files for offline use when space permits. Android checks existing exports to avoid repeat downloads. Workspace originals and Office PDF previews transfer in chunks within the current network limit.
-- **Gateway discovery** · The Host, desktop client and mobile apps use the configured Server’s standard and Pro gateway addresses, including custom domains and ports. Set `DSH_REMOTE_SERVER` to select the account server for the standalone CLI.
-- **Tool calls** · On Android and iOS, tool cards show progress and results. Tap a card for details. Command previews show the tool’s description first when available, so you can see what the command is meant to do.
-- **Codex and ACP** · Images now appear in live replies and conversation history. Fixed overlapping and duplicate Codex workspace image previews. You can switch away from a new Codex conversation before sending the first message and return to it on the same connection. Reopening an ACP conversation no longer appends duplicate copies of the first prompt or earlier messages.
-- **Chat and sidebar** · Fixed scroll jumps in long Android conversations and a potential iOS crash on Codex messages with images. Trajectory entries show dates, and the desktop sidebar defaults to compact mode.
-- **HarmonyOS** · Choose a workspace when starting a conversation, view Host images inline, and tap file cards for in-app previews. Background notifications are now available. Fixed stalled image reads and notifications reappearing after dismissal.
-- **Session recovery** · Fixed duplicate Codex messages where history overlapped with live updates, out-of-order ACP events across pages, and stale login or refresh responses overwriting state after an account switch.
-- **Connection reliability** · Fixed relay disconnects when several sessions load their lists at once. Clients now track fallback separately for each route to avoid repeated reconnects on unstable direct connections. The plugin falls back to werift on Linux systems without glibc or if the native WebRTC helper crashes.
-- **Host and terminal** · Added support for the DeepSeek Harness 0.3 device hub and interrupting user subagents. Fixed trust checks during concurrent revocation and reconnection, applied consistent path restrictions to Codex and workspace reads, and fixed resource leaks after terminal exit and WebSocket preview shutdown.
-- **Standalone P2P SDK** · [ds-harness-remote-p2p](https://github.com/liguobao/ds-harness-remote/tree/v0.6.11/packages/p2p) pairs browser and Node.js peers with a shared `pairKey` for ordered text and binary messages. Use shared or self-hosted signaling. The standalone SDK supports direct connections via STUN only, with no TURN or server relay.
+### Android and iOS
+
+- **Ask about a passage** · Long-press a reply, select text and tap Ask Agent to quote it in the composer. Add several quotes, collapse or expand them, then send when your question is ready. Android also offers Ask Agent in the system text selection menu. Quotes added during a file upload stay in your next draft.
+- **Select and copy** · On Android and iOS 17 or later, drag across paragraphs in one reply, even across intervening tool cards. Earlier iOS versions use the selection panel. Copy at the bottom of a reply now copies the full text without tool output.
+- **Keyboard and shortcuts** · Press Enter on a hardware keyboard to send from the regular or expanded composer. In supported chats, fork directly from a message. You have six seconds to undo archiving a Harness chat or deleting a saved prompt.
+- **DS-Bot direct messages** · While a Bot is busy, choose Steer or Queue for each message. Collapse the queue or jump back to the latest message after reading earlier ones.
+- **Long chats and images** · Streaming replies reuse more of the layout and search results. File previews need less processing, chat images use a cache and large GIFs play on tap. Fixed attachment cache validation.
+- **Context compaction** · While `/compact` runs, you can send regular messages and still see the stop button in chat. Other commands must wait until it finishes. If the Host cannot confirm the result, the notice stays visible. Switching chats while cancellation is pending no longer stops a task in the new chat.
+- **Video and files** · Play workspace videos in the app. Replay and save without downloading the same file again, and reopen an unchanged video from the encrypted cache when available. Android offers another player if playback fails. iOS confirms saves as soon as the system does, without waiting for the cache.
+- **Appearance and haptics** · Choose from 13 accent palettes, including Plum. High contrast can follow the system or be set manually and improves text selection, focus indicators, code and terminal colors. Haptics have a separate switch. Android respects system vibration settings and vibrates less during navigation.
+- **Chat layout** · Removed the blur at the top of chats and fixed a stray line of text below collapsed tool calls. Harness Timeline progress bars now animate, and the Android sidebar shows more of long names.
+- **Tasks and approvals** · Running and completed tasks are easier to distinguish in the inbox. Model retries are visible even if you open a chat mid-run. Long-press error details to copy them. On iOS, approval cards sit outside the scrolling list so automatic scrolling no longer interferes with taps.
+- **Scrolling and connections** · Android keeps your place more reliably when switching chats or resizing the message list. Both platforms recover more reliably after network changes, limit background retries and switch from relay to a direct connection when possible.
+
+### HarmonyOS
+
+- **DS-Bot and queues** · Open direct and group chats with history and streaming replies. Bots accept text only, and read-only Hosts disable sending. In regular chats, queued messages appear above the composer. Once the Host confirms them, send them early or remove them.
+- **Reading and composing** · Quote selected text, collapse quotes, read Markdown tables, copy entire code blocks and follow Host file links to a specific line. Reasoning starts collapsed. Take a photo from the composer or upload files on supported Hosts.
+- **Workspaces and activity** · Start a chat from a workspace group, long-press to copy its full path, and search or filter the activity timeline by category. Fixed stale Agent and DS-Bot selection indicators, outdated workspace groups and duplicate images after sending.
+- **Switching chats** · Switching conversations clears pending images. Bot send restrictions survive navigation and reconnects. Slash commands no longer appear in the prompt queue.
+- **Sending and retrying** · Drafts and quotes stay in place until the Bot confirms receipt. In regular chats, retry or discard failed messages individually. A retry keeps the original text, images and send mode. Messages acknowledged by the Host leave the list. The list clears when you disconnect.
+- **Image order** · Repeated images keep their original positions. Images from a previous account, Host or conversation no longer appear in the current chat.
+
+### Agents, Hosts and devices
+
+- **Agents** · Chat with GitHub Copilot CLI using text. Resume Antigravity sessions, fork from a message and follow live status. Android and iOS now show Codex workspace sessions and history across providers. Attach long screenshots, view subagents and navigate between parent and child sessions. Inbox items and notifications include subagent task names.
+- **Self-hosting and devices** · QR pairing requires at least one device already registered to the operator’s account. To restore a revoked pairing, scan and confirm again. Signing in alone leaves the pairing revoked. Retrying a revoked pairing leaves other Host connections intact. Fixed a startup failure when loading trusted devices with long names.
+- **Hosts and sign-in** · Reauthorize a headless Host without replacing its identity. Settings refresh as soon as QR pairing completes. Concurrent logins no longer invalidate fresh credentials, and a pending login cannot sign you back in after you sign out.
+- **Desktop** · Startup makes fewer duplicate status requests. Task notifications stay unread if navigation fails. On Windows, starting the native Codex binary installed via npm no longer opens a terminal window.
+- **Third-party plugin permissions** · Review and authorize verified RPC methods by plugin in the Host’s Remote settings. New methods require fresh approval. The manual allowlist is under Advanced settings. A [read-only sample plugin](https://github.com/liguobao/ds-harness-remote/tree/main/examples/dsh-rpc-demo) is available. Editing the allowlist no longer reactivates disabled grants.
+- **Hive settings** · Each member’s name appears above their Host, with a compact permissions menu that fits narrow windows. You can change permissions for local agents. Members on other Hosts are read-only. Hive disables approval bypass if it cannot restore the previous mode. Concurrent settings changes no longer overwrite one another.
+- **DSH Go Hive (experimental)** · Chat with individual agents or groups, assign tasks and resume Codex and ACP sessions. History now includes other Codex providers and older Antigravity sessions. Removing a member or deleting a group preserves the original backend sessions. Deleting a group during setup no longer produces a false success message.
+- **Hive broadcasts** · Hosts now accept DSH Go’s requests to load the agent list in stages. On the same Host, DSH and Codex can both receive the next broadcast after Harness loads the skill catalog.
+- **Hive tasks** · Reassign tasks after errors, truncated replies or member removal. Late replies to stopped tasks stay out of later conversations. An earlier request timing out no longer interrupts the same member’s next task.
+- **Direct connections on macOS** · If the bundled Node runtime cannot load native WebRTC, the plugin also checks standalone Node installations from Homebrew, nvm and fnm. Logs explain any fallback to werift. Some Tailscale subnet routes previously labeled as LAN now appear as P2P.
+- **Connections and model sharing** · Shared models handle bursts of streamed output more reliably. Empty or TURN-only ICE configurations no longer fall back to the built-in Google STUN service.
+
+## 已知限制 / Known limitation
+
+**蜂巢跨主机协作** · 两台 Remote Host 开启蜂巢并分别配置访客密钥和本机工作区后，两边的成员都能响应群发、点名和手动派单。仅开启手机上的设备互通可以发现成员，无法授权访客执行任务。
+
+**Hive across Hosts** · Enable Hive on both Remote Hosts and configure a shared guest key and a local workspace on each. Agents on both Hosts can then respond to broadcasts, mentions and task assignments. Device discovery alone does not grant permission to run guest tasks.
 
 ## 升级说明 / Upgrade notes
 
-建议同时升级客户端和 Host。升级 Host 前请停止所有 Harness 进程并备份配置与凭据。覆盖安装鸿蒙 HAP 须沿用原签名证书。
+升级 Host 前请停止所有 Harness 进程并备份配置和凭据。覆盖安装鸿蒙 HAP 须沿用原签名证书。鸿蒙旧版草稿缺少归属信息，升级后保留在本地但不会自动填入会话。请在升级前保存所需内容。
 
-Upgrade the client and Host together. Before upgrading the Host, stop all Harness processes and back up profiles and credentials. Sign the HarmonyOS HAP with the original certificate to update an existing installation.
+Stop all Harness processes and back up profiles and credentials before upgrading the Host. Use the original signing certificate for HarmonyOS updates. Save any drafts you need before upgrading. Older HarmonyOS drafts remain on the device but cannot be restored automatically because they lack ownership information.
 
 ## 鸣谢 / Acknowledgments
 
-感谢每一位提交代码、审阅 PR、报告问题和参与测试的贡献者。特别感谢 @xuezhi123go 报告 Linux 上 WebRTC 重连后线程未释放的问题（#872）。
+感谢每一位写代码、补文档、审阅改动和复现问题的朋友。这个版本里，从手机上选中一段话交给 Agent，到让多台主机一起工作，都离不开大家的贡献。
 
-Thank you to everyone who contributed code, reviewed pull requests, reported issues, or tested this release. Special thanks to @xuezhi123go for reporting that WebRTC threads remained active after reconnects on Linux (#872).
+From quoting a passage on a phone to working across multiple Hosts, these improvements came from people who wrote code and docs, reviewed changes and helped reproduce bugs. Thank you all.
 
-- **Timeline、会话与连接恢复 / Timeline, sessions, and connection recovery** · @gcnyin (#940, #943, #944, #952, #953)、@onesmash (#939)、@vccddd (#682, #770)、@luojiyin1987 (#899)
-- **Host、终端与移动端 / Host, terminal, and mobile** · @louqingjie (#941)、@dreamfarer-space (#909–#915, #925–#931, #947)、@KouzakiUmi (#918)、@ccch1mneyyy (#920)、@chengxuyuanXie (#810, #948)
-- **安装器、P2P 与移动端 / Installer, P2P, and mobile** · @sailtrack410 (#772)、@liguobao (#921–#924, #932, #934–#936, #950)
+| 贡献者 / Contributor | 贡献 / Contribution | PR |
+| --- | --- | --- |
+| @gcnyin | 接入 GitHub Copilot CLI，完善移动端选区、触感反馈、Bot 排队和外接键盘发送<br>GitHub Copilot CLI, mobile selection, haptics, Bot queues and hardware keyboard support | [#1040](https://github.com/liguobao/ds-harness-remote/pull/1040), [#1053](https://github.com/liguobao/ds-harness-remote/pull/1053), [#1055](https://github.com/liguobao/ds-harness-remote/pull/1055), [#1077](https://github.com/liguobao/ds-harness-remote/pull/1077), [#1086](https://github.com/liguobao/ds-harness-remote/pull/1086) |
+| @dreamfarer-space | 让 Android 和鸿蒙用户能选中文字后引用给 Agent<br>Ask Agent quotes from selected text on Android and HarmonyOS | [#969](https://github.com/liguobao/ds-harness-remote/pull/969), [#1004](https://github.com/liguobao/ds-harness-remote/pull/1004) |
+| @zzalancelot | 优化聊天流式显示，恢复桌面任务通知和移动端 Codex 历史<br>Smoother streaming replies, desktop task notifications and Codex history on mobile | [#1049](https://github.com/liguobao/ds-harness-remote/pull/1049), [#1051](https://github.com/liguobao/ds-harness-remote/pull/1051), [#1052](https://github.com/liguobao/ds-harness-remote/pull/1052) |
+| @canghai666x | 显示模型重试进度，改进会话失败提示<br>Model retry progress and clearer session errors | [#1028](https://github.com/liguobao/ds-harness-remote/pull/1028) |
+| @lzl19900514 | 为鸿蒙补齐 DS-Bot、排队和 Markdown 交互<br>DS-Bot, message queues and Markdown interactions on HarmonyOS | [#1083](https://github.com/liguobao/ds-harness-remote/pull/1083) |
+| @chengxuyuanXie | 改进鸿蒙思考过程折叠和文件链接，修复选中状态、图片重复和会话分组问题<br>Collapsible reasoning, file links and fixes for selection indicators, duplicate images and session grouping on HarmonyOS | [#1013](https://github.com/liguobao/ds-harness-remote/pull/1013), [#1071](https://github.com/liguobao/ds-harness-remote/pull/1071), [#1072](https://github.com/liguobao/ds-harness-remote/pull/1072), [#1073](https://github.com/liguobao/ds-harness-remote/pull/1073), [#1096](https://github.com/liguobao/ds-harness-remote/pull/1096) |
+| @ccch1mneyyy | 支持仅运行 Agent 的 Host、蜂巢多主机连接和扫码配对<br>Agent-only Hosts, multi-Host Hive connections and QR pairing | [#1091](https://github.com/liguobao/ds-harness-remote/pull/1091) |
+| @Chsw-CC | 让客户端显示服务端返回的配对失败原因<br>Server-provided pairing errors in the client | [#961](https://github.com/liguobao/ds-harness-remote/pull/961) |
+| @karlmoriaty | 减少启动时的重复请求，支持无界面 Host 重新授权和第三方 RPC 白名单<br>Fewer startup requests, headless Host reauthorization and a third-party RPC allowlist | [#1060](https://github.com/liguobao/ds-harness-remote/pull/1060), [#1068](https://github.com/liguobao/ds-harness-remote/pull/1068), [#1069](https://github.com/liguobao/ds-harness-remote/pull/1069) |
+| @luojiyin1987 | 修复跨设备模型共享的状态传递，改善 TUI 兼容性和连接日志脱敏<br>Model sharing state, TUI compatibility and safer connection diagnostics | [#1027](https://github.com/liguobao/ds-harness-remote/pull/1027), [#1062](https://github.com/liguobao/ds-harness-remote/pull/1062), [#1093](https://github.com/liguobao/ds-harness-remote/pull/1093) |
+| @ashishdhillon | 提高模型共享流的缓冲上限，分批处理突发输出<br>Larger buffers and bounded batches for bursts of shared model output | [#1056](https://github.com/liguobao/ds-harness-remote/pull/1056) |
+| @gongfpp | 修复 Hyper-V 外部交换机识别，让 Host 状态查询保持只读<br>Hyper-V network detection and read-only Host status checks | [#995](https://github.com/liguobao/ds-harness-remote/pull/995), [#1075](https://github.com/liguobao/ds-harness-remote/pull/1075) |
+| @yuxuan-fan | 移除 ICE 配置为空或仅含 TURN 时的隐式 Google STUN 回退<br>Removed the implicit Google STUN fallback for empty or TURN-only ICE configurations | [#1000](https://github.com/liguobao/ds-harness-remote/pull/1000) |
+| @smmisha | 让 Remote Web 用界面语言显示默认浏览器名称<br>Localized default browser names in Remote Web | [#1011](https://github.com/liguobao/ds-harness-remote/pull/1011) |
+| @YZz-S | 补齐 GitHub 根包中的插件清单<br>Included the missing plugin manifest in the GitHub package | [#1063](https://github.com/liguobao/ds-harness-remote/pull/1063) |
+| @exfps | 新增巴西葡萄牙语 README<br>Brazilian Portuguese README | [#976](https://github.com/liguobao/ds-harness-remote/pull/976) |
+| @liguobao | 接入蜂巢房间，完善 iOS 选区与审批、配对授权、跨端修复与 Android 端到端验收<br>Hive rooms, iOS selection and approvals, pairing authorization, cross-platform fixes and Android end-to-end testing | [#1057](https://github.com/liguobao/ds-harness-remote/pull/1057), [#1085](https://github.com/liguobao/ds-harness-remote/pull/1085), [#1088](https://github.com/liguobao/ds-harness-remote/pull/1088), [#1097](https://github.com/liguobao/ds-harness-remote/pull/1097), [#1101](https://github.com/liguobao/ds-harness-remote/pull/1101), [#1103](https://github.com/liguobao/ds-harness-remote/pull/1103) |
+
+特别感谢 @dreamfarer-space 审阅了其他贡献者提交的 50 个 PR，也感谢 @margorita114514 为模型共享、Host 重新授权和鸿蒙等 6 个 PR 提供审阅意见。
+
+Special thanks to @dreamfarer-space for reviewing 50 pull requests from fellow contributors and to @margorita114514 for reviewing six, including changes to model sharing, Host reauthorization and HarmonyOS.
+
+感谢以下朋友报告问题、提供复现线索或提出功能建议。
+
+Thank you to these contributors for bug reports, reproduction details and feature requests.
+
+- **移动端与无障碍 / Mobile and accessibility** · @HUSTHKX ([#832](https://github.com/liguobao/ds-harness-remote/issues/832)) · @myshzzx ([#977](https://github.com/liguobao/ds-harness-remote/issues/977)) · @henry-hugo-zane ([#1036](https://github.com/liguobao/ds-harness-remote/issues/1036)) · @gcnyin ([#959](https://github.com/liguobao/ds-harness-remote/issues/959), [#966](https://github.com/liguobao/ds-harness-remote/issues/966), [#985](https://github.com/liguobao/ds-harness-remote/issues/985), [#1002](https://github.com/liguobao/ds-harness-remote/issues/1002))
+- **网络与连接 / Networking and connectivity** · @JunKoProject ([#965](https://github.com/liguobao/ds-harness-remote/issues/965)) · @didyhu ([#993](https://github.com/liguobao/ds-harness-remote/issues/993)) · @YuanFen666 ([#826](https://github.com/liguobao/ds-harness-remote/issues/826)) · @Cavalier0410 ([#1066](https://github.com/liguobao/ds-harness-remote/issues/1066)) · @BD1CKD ([#1076](https://github.com/liguobao/ds-harness-remote/issues/1076), [#1084](https://github.com/liguobao/ds-harness-remote/issues/1084)) · @tonylyu66 ([#1105](https://github.com/liguobao/ds-harness-remote/issues/1105))
+- **Host 与工具 / Host and tooling** · @hairyf ([#989](https://github.com/liguobao/ds-harness-remote/issues/989)) · @swimmwatch ([#1023](https://github.com/liguobao/ds-harness-remote/issues/1023)) · @reflux-mow ([#1024](https://github.com/liguobao/ds-harness-remote/issues/1024)) · @Jetsly ([#1043](https://github.com/liguobao/ds-harness-remote/issues/1043)) · @VinciBeans ([#1044](https://github.com/liguobao/ds-harness-remote/issues/1044)) · @Minervaowl7 ([#1064](https://github.com/liguobao/ds-harness-remote/issues/1064)) · @Starsky16 ([#1065](https://github.com/liguobao/ds-harness-remote/issues/1065)) · @karlmoriaty ([#1074](https://github.com/liguobao/ds-harness-remote/issues/1074)) · @ZZFFLL ([#1100](https://github.com/liguobao/ds-harness-remote/issues/1100))
+- **Agent 与模型共享 / Agents and model sharing** · @frankming123 ([#1018](https://github.com/liguobao/ds-harness-remote/issues/1018)) · @sharkisyou ([#1025](https://github.com/liguobao/ds-harness-remote/issues/1025), [#1026](https://github.com/liguobao/ds-harness-remote/issues/1026)) · @gcnyin ([#1038](https://github.com/liguobao/ds-harness-remote/issues/1038), [#996](https://github.com/liguobao/ds-harness-remote/issues/996))

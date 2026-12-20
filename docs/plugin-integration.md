@@ -284,6 +284,57 @@ owner 的设备或其他 Server 签发的 token。
 Host 与 Remote 必须使用不同 deviceId 和 identity key。Remote 主机列表应排除本机 Host
 deviceId，避免用户把当前 Harness 连接回自身。
 
+### 5.5 已有设备的重新授权（不新建登记）
+
+设备 refresh token 过期后，普通账号登录默认会走 §5.1 注册流程；若 Server 已丢失该设备记录
+（例如恢复旧备份），该流程会静默登记一个新设备，或对已撤销设备轮换本地身份，破坏其他客户端
+固定的 Host 公钥。需要「只续期这个已有身份，否则停止」时使用独立接口：
+
+```http
+POST /api/v1/devices/reauthorize
+Authorization: Bearer <accountToken>
+Content-Type: application/json
+
+{
+  "v": 1,
+  "device": {
+    "deviceId": "0198...",
+    "name": "Headless Linux Host",
+    "role": "host",
+    "platform": "linux",
+    "identityKey": "base64url-x25519-public-key",
+    "clientVersion": "0.6.12"
+  }
+}
+```
+
+该接口只接受已存在、未撤销且 `deviceId` / `role` / `identityKey` 完全匹配的记录；缺失返回
+`404 DEVICE_NOT_FOUND`，已撤销返回 `403 DEVICE_REVOKED`，不匹配返回
+`409 PEER_IDENTITY_MISMATCH`，成功响应与 §5.1 相同并保留原身份。插件必须 fail-closed：
+Server 返回 `404 METHOD_NOT_FOUND`（旧版 Server）或代理的非协议 404 时报告
+`REAUTHORIZE_UNSUPPORTED`，不得回退调用 `/api/v1/devices/register`，也不得修改本地
+`device.json` / `device.key`。
+
+无头 Host 可在本机使用 CLI 交互式重新授权（密码输入不回显，支持两步验证）：
+
+```bash
+DSH_REMOTE_SERVER=https://remote.example.com \
+  ds-harness-remote reauthorize --email owner@example.com
+```
+
+支持 OAuth 扫码登录的 Server 也可用二维码重新授权已有身份（不会回退普通注册或轮换密钥）：
+
+```bash
+DSH_REMOTE_SERVER=https://dsh.r2049.cn \
+  ds-harness-remote reauthorize --qr [provider]
+```
+
+CLI 只读取已有身份（`IdentityStore.loadExisting()`）；身份文件不存在或损坏时直接失败，不会
+创建新身份。受限配对设备仍需使用原配对流程。成功后凭据经 `ServerCredentialStore` 加锁写入。
+两步验证或扫码期间若其他进程更新了授权，本次续期停止，避免覆盖新凭据。已开启自动重连的 Host
+若因 `ACCOUNT_AUTH_REQUIRED`、`AUTH_INVALID` 或 `TOKEN_EXPIRED` 暂停重连，会在检测到新凭据后
+恢复上线。`4003 CONNECTION_REPLACED` 仍停止自动抢占。
+
 ## 6. 凭证保存和刷新
 
 建议按以下结构保存，字段名仅供参考：
@@ -326,12 +377,14 @@ Plugin 返回 `SERVER_CREDENTIALS_BUSY`。进程状态不明时，Plugin 保留 
 如果旧版在 `server-credentials.json.refresh-lock` 路径留下目录，Plugin 会报告
 `SERVER_CREDENTIALS_LOCK_DIRECTORY`。先停止所有 Harness 实例，确认没有进程仍在使用该目录，
 再将这一个旧锁目录移到凭据目录之外，重启 Host。正常的 V2 标记文件和凭据文件应保留。
-无法创建硬链接时，Plugin 返回 `SERVER_CREDENTIALS_LOCK_UNSUPPORTED`，停止自动重连。若文件系统支持硬链接，检查目录写权限后可手动重连。若 `DSH_HOME` 位于 HMFS/HMDFS 等无法创建硬链接或无法保留 `0600` 文件权限的文件系统，可通过 `DSH_REMOTE_STORAGE_HOME` 给 Remote 单独指定存储位置。
+Android / Termux 上，若 SELinux 拒绝创建硬链接（`EACCES` 或 `EPERM`），Plugin 会用 `wx` 排他创建 `0600` 占位文件，再原子重命名发布完整记录。其他进程等待占位完成，不按时间抢锁。若进程在发布 V2 标记前退出并留下空标记，须先停止所有 Harness 实例，再移走该空标记。
+
+其他平台无法创建硬链接时，Plugin 返回 `SERVER_CREDENTIALS_LOCK_UNSUPPORTED`，停止自动重连。若文件系统支持硬链接，检查目录写权限后可手动重连。若 `DSH_HOME` 位于 HMFS/HMDFS 等无法创建硬链接或无法保留 `0600` 文件权限的文件系统，可通过 `DSH_REMOTE_STORAGE_HOME` 给 Remote 单独指定存储位置。
 
 默认凭据根目录为 `$DSH_HOME/ds-harness-remote`（日志前缀统一为 `ds-harness-remote`；自定义 `IdentityStore.directory` 保持原路径）。默认目录迁移与刷新共用凭据树外的 `.ds-harness-remote-migration/` 闸门串行执行：迁移等待活跃刷新并清理死亡 Holder，识别队列写入留下的 `.tmp` 文件（这些文件不授予队列所有权）。迁移前只读全验旧 `remote` 目录白名单、设备公私钥配对、信任指纹与 Server scope 哈希；容忍 `trusted-peers.json.<pid>.<UUIDv7>.tmp` 及普通 `.DS_Store`/`desktop.ini`/`Thumbs.db`，拒绝 `._*`、符号链接、硬链接与未知文件。若目录 `rename` 失败（如权限、占用或跨文件系统），在凭据树外写入 `legacy-root.json` 固定原目录的 `dev/inode` 沿用，禁止合并覆盖或另建替代身份。
 刷新失败日志只标记 `phase: credential_refresh` 与错误码，不记录响应正文或 token。
 
-设置 `DSH_REMOTE_STORAGE_HOME` 时，使用工作区外、持久的本地目录绝对路径。目录须提前创建，归当前用户所有，POSIX 模式为 `0700`。所在文件系统须支持硬链接、原子重命名和 `0600` 文件权限。Harness 自己的数据仍使用 `DSH_HOME`。
+设置 `DSH_REMOTE_STORAGE_HOME` 时，使用工作区外、持久的本地目录绝对路径。目录须提前创建，归当前用户所有，POSIX 模式为 `0700`。所在文件系统须支持硬链接（Android 上述场景可用排他创建）、原子重命名和 `0600` 文件权限。Harness 自己的数据仍使用 `DSH_HOME`。
 
 若已有 Remote 身份，先停止所有 Harness 和 Remote CLI 进程并备份。将 `DSH_HOME` 下已有的 `ds-harness-remote`（或由 Remote 使用的旧版 `remote`）和 `.ds-harness-remote-migration` 一起移到新目录下，保留目录名。若存在 `legacy-root.json`，跨文件系统移动会使原有 inode 记录失效。先核对它指向的旧目录确实是当前使用的 Remote 存储，再将旧根目录以 `ds-harness-remote` 为名移动，并将旧的 `legacy-root.json` 移出协调目录。若源文件系统曾固定私有文件模式为 `0660`，在目标文件系统上将这些 Remote 私有文件收紧为 `0600`。在启动 Harness 和运行 Remote CLI 时设置同一个 `DSH_REMOTE_STORAGE_HOME`。
 

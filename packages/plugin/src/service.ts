@@ -1,4 +1,4 @@
-import { ACP_SESSION_TOOLS_CAPABILITY, MEMBER_RELAY_UPLOAD_CAPABILITY, REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY } from '@ds-harness-remote/protocol'
+import { ACP_FORK_MESSAGE_CAPABILITY, ACP_SESSION_TOOLS_CAPABILITY, MEMBER_RELAY_UPLOAD_CAPABILITY, REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY } from '@ds-harness-remote/protocol'
 import { DshWebLanPeer } from './dsh-web-lan.js'
 import { DshWebPeer, type DshWebRuntime } from './dsh-web-host.js'
 import { HostAttentionTracker } from './attention-tracker.js'
@@ -17,6 +17,7 @@ import { LoopbackHost } from './loopback-host.js'
 import { TerminalPolicy } from './terminal-policy.js'
 import { createEvent, REMOTE_SESSION_EVENTS_CAPABILITY, type RemoteWorkspaceTypeDescription } from '@ds-harness-remote/protocol'
 import { ConnectionController } from './connection-controller.js'
+import { RemoteRpcPolicy, type RemoteRpcCatalog, type RemoteRpcPlugin } from './remote-rpc-plugins.js'
 import type { ResolvedConfig } from './config.js'
 import type { HostIdentity, IdentityStore } from './identity-store.js'
 import {
@@ -51,6 +52,7 @@ import { guardWorktreeRoute } from './worktree-route-guard.js'
 import type { LocalTypertGateway } from './typert-gateway-contract.js'
 import { loadNodeRtcFactory } from './werift-rtc.js'
 import { acpBackendLabel } from './acp/virtual-catalog.js'
+import { attachEncodedPublish } from './encoded-message.js'
 import type { AuthenticatedPeerChannel } from './types.js'
 import { CodexRemoteDomain } from './codex/domain.js'
 import { AcpGateway, StdioAcpAdapter } from './acp.js'
@@ -61,6 +63,9 @@ import { AcpWorkspaceStore } from './acp/workspace-store.js'
 import type { AcpPeerBridge, PublishAcpFrame } from './acp/peer-bridge.js'
 import { RpcError, workspaceFileFailure } from './safe-error.js'
 import { CodexWorkspaceBridge, CodexWorkspaceState, type RemoteTerminalSpawner } from './codex-workspace-bridge.js'
+import { readGuestPolicy } from './hive/guest-policy.js'
+import { HiveHost } from './hive/host.js'
+import type { HiveChange } from './hive/settings.js'
 
 export interface HostConnectedClient {
   deviceId: string
@@ -91,8 +96,10 @@ export class HostPluginRuntime {
   private readonly terminalOwners = new Map<string, string>()
   private readonly uploadBudget = new WorkspaceUploadBudget()
   private readonly loopbackHosts = new Set<LoopbackHost>()
+  private readonly hivePeers = new Map<(enabled: boolean) => void, () => HiveHost | undefined>()
   private terminalEnabled: boolean
   private loopbackPorts: readonly number[]
+  private remoteRpcAllowlist: RemoteRpcPolicy
   private readonly webServicePolicies = new Map<number, AbortController>()
   private identity?: HostIdentity
   private readonly serverApi?: HostServerApi
@@ -142,9 +149,12 @@ export class HostPluginRuntime {
     // simply lends nothing instead of failing to start.
     private readonly modelShareFactory?: (deviceId: string, localHostId?: string) => ModelShareHost | undefined,
     readArchivedSessionIds?: ReadArchivedSessionIds,
+    remoteSettingsEntryId?: string,
+    private readonly rpcCatalog?: RemoteRpcCatalog,
   ) {
     this.terminalEnabled = config.terminal.enabled
     this.loopbackPorts = [...config.loopback.ports]
+    this.remoteRpcAllowlist = new RemoteRpcPolicy(config.remoteRpcAllowlist, config.remoteRpcPluginGrants, rpcCatalog)
     for (const port of this.loopbackPorts) this.webServicePolicies.set(port, new AbortController())
     this.readArchivedSessionIds = () => (
       readArchivedSessionIdsSafe(readArchivedSessionIds)
@@ -241,13 +251,35 @@ export class HostPluginRuntime {
     })
     const sessionTransfer = transferServices && new SessionTransferHost(transferServices, () => this.sessionListCache?.invalidate())
     this.connections = new ConnectionController(this.identities, (context, send) => {
+      let hive: HiveHost | undefined
+      const codex = this.codex.createPeer(context, attachEncodedPublish(
+        async (event, data) => {
+          if (!hive?.consume(data)) await send(createEvent(event, data))
+        },
+        async (_event, data, preEncoded) => {
+          if (!hive?.consume(data)) await send(preEncoded.message, preEncoded.bytes)
+        },
+      ))
+      const cursor = this.acp.createPeer(context, attachEncodedPublish(
+        async (event, data) => {
+          if ('streamId' in data && hive?.consumeAcp(data)) return
+          await send(createEvent(event, data))
+        },
+        async (_event, data, preEncoded) => {
+          if ('streamId' in data && hive?.consumeAcp(data)) return
+          await send(preEncoded.message, preEncoded.bytes)
+        },
+      ))
       const peerGateway = this.localGateway?.createPeer?.() ?? this.localGateway
       const uploadDispatcher = this.pluginRoutes?.(peerGateway?.peer)
       const uploadBridge = uploadDispatcher === undefined ? undefined : new PluginRouteBridge(uploadDispatcher, this.logger)
       const harnessRemote = peerGateway?.supportsCarrier === true
         ? new HarnessRemoteBridge(
             peerGateway,
-            (event, data) => send(createEvent(event, data)),
+            attachEncodedPublish(
+              (event, data) => send(createEvent(event, data)),
+              (_event, _data, preEncoded) => send(preEncoded.message, preEncoded.bytes),
+            ),
             this.logger,
             this.harnessVersion,
             new TerminalPolicy(() => this.terminalEnabled, context.peerDeviceId, this.terminalOwners),
@@ -273,16 +305,23 @@ export class HostPluginRuntime {
             this.turnDiff,
             { mode: context.transportMode, member: context.memberRelayUpload },
             this.readArchivedSessionIds,
+            undefined,
+            () => this.remoteRpcAllowlist,
+            remoteSettingsEntryId,
           )
         : undefined
-      const codex = this.codex.createPeer(
-        context,
-        (event, data) => send(createEvent(event, data)),
-      )
-      const cursor = this.acp.createPeer(
-        context,
-        (event, data) => send(createEvent(event, data)),
-      )
+      if (codex && harnessRemote && peerGateway) {
+        const dsh = harnessSessionGeneration(this.harnessVersion) === 'v3' ? { bridge: harnessRemote, gateway: peerGateway } : undefined
+        const toggle = (enabled: boolean) => {
+          if (enabled === Boolean(hive)) return
+          hive = enabled ? new HiveHost(codex, () => this.codex.isAvailable(), cursor, () => this.acp.availableBackends(), dsh,
+            readGuestPolicy(this.identities.directory)) : undefined
+          harnessRemote.setHive(hive)
+        }
+        this.hivePeers.set(toggle, () => hive)
+        harnessRemote.onDispose(() => this.hivePeers.delete(toggle))
+        toggle(this.config.hive?.enabled === true)
+      }
       // The dispatcher must resolve inside the callback: the DSH connection
       // service (and its shared fetch handler) may become ready after this
       // plugin is activated.
@@ -364,8 +403,38 @@ export class HostPluginRuntime {
     }
   }
 
+  listHiveRooms() {
+    return Array.from(this.hivePeers.values()).flatMap(current => current()?.settingsRooms() ?? [])
+  }
+
+  async applyHiveChange(target: HiveChange): Promise<boolean> {
+    for (const current of this.hivePeers.values()) {
+      const change = current()?.applySettingsChange(target)
+      if (change) {
+        await change
+        return true
+      }
+    }
+    return false
+  }
+
+  setHiveEnabled(enabled: boolean): void {
+    this.config.hive = { enabled }
+    for (const toggle of this.hivePeers.keys()) toggle(enabled)
+  }
+
   setTerminalEnabled(enabled: boolean): void {
     this.terminalEnabled = enabled
+  }
+
+  remoteRpcPlugins(): RemoteRpcPlugin[] {
+    return this.rpcCatalog?.list() ?? []
+  }
+
+  setRemoteRpcAllowlist(endpoints: readonly string[], grants: RemoteRpcPlugin[] = []): void {
+    this.config.remoteRpcAllowlist = [...endpoints]
+    this.config.remoteRpcPluginGrants = grants
+    this.remoteRpcAllowlist = new RemoteRpcPolicy(endpoints, grants, this.rpcCatalog)
   }
 
   setLoopbackPorts(ports: readonly number[]): void {
@@ -790,7 +859,7 @@ export class HostPluginRuntime {
       undefined,
       this.config.forceRelay
         ? undefined
-        : () => loadNodeRtcFactory({ routeTargets: this.config.serverUrl === undefined ? [] : [this.config.serverUrl] }),
+        : () => loadNodeRtcFactory({ logger: this.logger, routeTargets: this.config.serverUrl === undefined ? [] : [this.config.serverUrl] }),
       () => this.hostCapabilities(),
       this.harnessVersion,
       () => this.attention.publishCurrentDigestIfActive(),
@@ -825,7 +894,7 @@ export class HostPluginRuntime {
       capabilities.push('agent.acp.v1', 'agent.acp.transfer.v1', 'agent.acp.workspace-files.v1', 'agent.acp.history.page.v1', ACP_SESSION_TOOLS_CAPABILITY)
       if (this.acp.enabledBackends().includes('opencode')) capabilities.push('agent.acp.opencode.archive.v1')
       if (this.terminalEnabled) capabilities.push('agent.acp.terminal.v1')
-      if (this.acp.enabledBackends().includes('antigravity')) capabilities.push('agent.acp.antigravity.models.v1', 'agent.acp.antigravity.model-load.v1')
+      if (this.acp.enabledBackends().includes('antigravity')) capabilities.push('agent.acp.antigravity.models.v1', 'agent.acp.antigravity.model-load.v1', ACP_FORK_MESSAGE_CAPABILITY)
       for (const backend of this.acp.enabledBackends()) {
         capabilities.push(`agent.acp.${backend}.v1`)
       }

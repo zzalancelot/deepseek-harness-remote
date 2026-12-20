@@ -1,3 +1,4 @@
+import { triggerResultHaptic } from '../ui/haptics'
 import { useEffect, useRef, useState } from 'react'
 import { dshWebServicePortsSchema } from '@ds-harness-remote/protocol'
 import { AnimatedEllipsis } from '../ui/animated-ellipsis'
@@ -71,10 +72,11 @@ export function useLiveSessionStatus(enabled = true): void {
 const connectionStages = ['authenticating', 'transport', 'secure', 'loading'] as const satisfies readonly ConnectionStage[]
 const CONNECTION_STUCK_MS = 3000
 
-export function ConnectionScreen({ device, onBack, onConnected, embedded = false }: {
+export function ConnectionScreen({ device, onBack, onConnected, manual = false, embedded = false }: {
   device: RemoteDevice
   onBack: () => void
   onConnected: () => void
+  manual?: boolean
   embedded?: boolean
 }) {
   const selectedDevice = useAppStore(state => state.selectedDevice)
@@ -88,6 +90,7 @@ export function ConnectionScreen({ device, onBack, onConnected, embedded = false
   const [stuck, setStuck] = useState(false)
   const launchedAttempt = useRef(-1)
   const completedAttempt = useRef(-1)
+  const reportedAttempt = useRef(-1)
   const leaving = useRef(false)
   const onConnectedRef = useRef(onConnected)
   onConnectedRef.current = onConnected
@@ -106,12 +109,23 @@ export function ConnectionScreen({ device, onBack, onConnected, embedded = false
   const compactHero = landscape || compactHeight
 
   useEffect(() => {
+    // The store can publish 'connected' before connect() finishes saving the device.
+    // Report once, before navigation unmounts this screen. Automatic retries stay quiet.
+    const report = (result: 'success' | 'error') => {
+      if ((!manual && attempt === 0) || leaving.current || launchedAttempt.current !== attempt
+        || reportedAttempt.current === attempt) return
+      reportedAttempt.current = attempt
+      triggerResultHaptic(result)
+    }
+    const complete = () => {
+      if (completedAttempt.current === attempt) return
+      completedAttempt.current = attempt
+      report('success')
+      onConnectedRef.current()
+    }
     const current = useAppStore.getState()
     if (current.selectedDevice?.deviceId === device.deviceId && current.connection.phase === 'connected') {
-      if (completedAttempt.current !== attempt) {
-        completedAttempt.current = attempt
-        onConnectedRef.current()
-      }
+      complete()
       return
     }
     if (current.selectedDevice?.deviceId === device.deviceId
@@ -120,17 +134,19 @@ export function ConnectionScreen({ device, onBack, onConnected, embedded = false
     launchedAttempt.current = attempt
     let active = true
     void connect(device).then(async connected => {
-      if (!connected) return
+      if (!connected) {
+        const state = useAppStore.getState()
+        if (state.selectedDevice?.deviceId === device.deviceId && state.connection.phase === 'offline'
+          && state.connection.error) report('error')
+        return
+      }
       // Match the Plugin hand-off: let assistive technology and the visible
       // progress state announce completion before replacing this screen.
       await new Promise(resolve => setTimeout(resolve, 220))
-      if (active && !leaving.current && completedAttempt.current !== attempt) {
-        completedAttempt.current = attempt
-        onConnectedRef.current()
-      }
+      if (active && !leaving.current) complete()
     })
     return () => { active = false }
-  }, [attempt, connect, connection.phase, device, selectedDevice?.deviceId])
+  }, [attempt, connect, connection.phase, device, manual, selectedDevice?.deviceId])
 
   const currentStage = connectionStage ?? 'authenticating'
   const selectedProbe = probeTransportForMode(connection.stats.mode)
@@ -410,7 +426,7 @@ export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, on
                           first
                           icon={ShieldCheck}
                           label={zhCN.devices.networkDetails}
-                          value={connectionPath(connection.stats.mode === 'P2P' && networkDetails?.sameLinkIpv6 ? 'LAN' : connection.stats.mode)}
+                          value={connectionPath(connection.stats.mode, networkDetails)}
                           chevron={false}
                           accessory={connectionExpanded
                             ? <ChevronUp size={18} color={colors.subtle} />
@@ -485,7 +501,7 @@ export function DeviceConnectionInfo({ deviceId }: { deviceId?: string }) {
     <View style={styles.group}>
       <KeyValue
         label={zhCN.devices.path}
-        value={connectionPath(connection.stats.mode === 'P2P' && networkDetails?.sameLinkIpv6 ? 'LAN' : connection.stats.mode)}
+        value={connectionPath(connection.stats.mode, networkDetails)}
       />
       {connectionProbeOrder.length > 0 && <KeyValue label={zhCN.devices.probeOrder} value={probeOrderText(connectionProbeOrder)} />}
       <KeyValue label={zhCN.devices.encryption} value="Noise IK · ChaCha20-Poly1305" />
@@ -527,7 +543,15 @@ function platformIcon(platform: string): LucideIcon {
   return Laptop
 }
 
-function connectionPath(mode: string | undefined): string {
+function connectionPath(mode: string | undefined, details?: ConnectionNetworkDetails): string {
+  // ICE can change the selected pair after the channel opens. Display the
+  // same snapshot as the candidate row without changing transport authority.
+  const path = details?.webRtc
+  if ((mode === 'LAN' || mode === 'P2P') && path?.dataChannelState === 'open'
+    && path.explicitlySelected && path.localCandidateType && path.remoteCandidateType && path.mode) {
+    mode = path.mode
+  }
+  if (mode === 'P2P' && details?.sameLinkIpv6) return zhCN.status.lan
   const names: Record<string, string> = {
     Relay: zhCN.status.relay,
     WebRTC: zhCN.status.p2p,

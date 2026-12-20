@@ -281,6 +281,30 @@ Authorization: Bearer <currentDeviceAccessToken>
 deviceId 或相同 role，并为新角色签发独立 token pair、同步同账号 membership。
 角色切换只复用账号归属，不得复用 Host/Client 私钥或 device token。
 
+### 8.1.3 重新授权已有设备
+
+长期离线的设备可能因 refresh token 过期而需要重新取得设备凭据，但已有配对客户端仍固定其
+`identityKey`。此类恢复不得通过普通注册接口隐式创建新记录，而使用显式重新授权：
+
+```http
+POST /api/v1/devices/reauthorize
+Authorization: Bearer <webAccountToken>
+```
+
+请求 body 与响应 schema 同 §8.1。Server 必须要求账号会话鉴权，并且仅当该 `deviceId`
+已存在、未撤销且 `role` 与 `identityKey` 完全匹配时签发新的 token pair；成功时保留原设备身份
+（客户端固定的公钥继续有效），清除该设备旧 token 并关闭其现有控制连接。续期只更新凭据，
+不以请求中的设备描述覆盖 Server 已保存的名称、平台、版本和授权范围。
+
+- 记录不存在：`404 DEVICE_NOT_FOUND`，不得创建新设备；
+- 记录已撤销：`403 DEVICE_REVOKED`，不得清除撤销墓碑或更换密钥；
+- `role` 或 `identityKey` 不匹配：`409 PEER_IDENTITY_MISMATCH`；
+- 未使用账号会话：`401 ACCOUNT_AUTH_REQUIRED`。
+
+该操作不得作为普通注册的替代：普通注册仍可按 §8.1 首次登记，重新授权仅面向已存在身份。
+旧版 Server 不认识该路由时返回 `404 METHOD_NOT_FOUND`；Client 必须 fail-closed 并报告不支持，
+不得回退到 `/api/v1/devices/register`，也不得在本地轮换 `deviceId` 或密钥。
+
 ### 8.2 Refresh
 
 `POST /api/v1/auth/refresh`
@@ -766,6 +790,32 @@ Plugin Host 的 Harness 业务路由只接受 capability 对应的官方 Typert 
 `permissions.respond`、`connection.ping` 与 `sync.from` 已退出 Plugin 协议，Host 必须返回
 `METHOD_NOT_FOUND`。Android 旧原型不是兼容目标。
 
+Host 本地显式启用 [DSH Go 蜂巢](design/plugin/functional-design.md#dsh-go-蜂巢实验性) 时，已有的
+`harness.remote.call` 和 `harness.remote.stream.open` 分别接受兼容端点 `agentBackends/call` 和
+`agentBackends/watch`。两者使用 `payload.args.request`，由当前连接的兼容层校验，禁转发到任意 Gateway 方法。
+调用结果的业务值为 `{ok:true,result}` 或 `{ok:false,error}`。订阅传 `{node}`，首项 `{v:1,node}`，
+后续项 `{frames}`。客户端经 `op:frames` 发送节点声明、订阅控制和订阅数据。
+DSH Go 的 `sessions` 操作以 Unix 毫秒返回 Codex 会话的 `updatedAt`。转换仅在 Go 兼容层执行，原生 `thread/list` 保留上游时间单位。
+Go 使用 `codex/<threadId>`、`claude/<sessionId>` 或 `acp:<backend>/<sessionId>` 作为会话键。ACP 列表沿用网关的毫秒时间戳。恢复前由网关校验后端、会话及工作区，使用原生 `session/load`，失败时不新建会话。每次重新打开都有独立的 `instanceId` 和订阅地址。`attach` 在当前连接找不到会话时返回 `not-live`，客户端可以调用只读的 `preview` 或发送 `open` 并指定 `target.kind=resume`。预览和恢复都通过当前连接的 `dsh/sessionHistory` 校验访问权限并读取近期文本。预览返回 `{events,hasEarlier}`，恢复时先将历史事件写入连接内的订阅流，不重发消息、工具调用或审批。
+审批请求 `permission` 使用 `{key,requestId,decision}`。单次决定的 `kind` 为 `allow-once` 或 `reject`，可选的 `optionId` 必须匹配当前请求提供的同名选项。拒绝时可带 `message`。
+蜂巢的 `ask-answer {key,ask,option,text?}` 与聊天卡片共享同一待审批项。两者只有一次响应机会，客户端不能指定上游选项 ID。拒绝说明不转交后端。
+本机 ACP 的 `open`、`mode`、`room-open.modes` 和 `room-seat-mode` 可显式选择 `bypassPermissions`。该模式仅在当前连接的指定会话生效，允许在运行中启用或撤回。
+会话能力和蜂巢索引用 `syntheticBypass` 标记，`mode.changed` 和 `mode` 回执用 `synthetic` 标记。插件对当前及后续可识别的普通工具请求逐条选择唯一的 `allow_once`，排除计划与问答。对已自动批准的请求再次选择单次允许只返回 `{already:"allowed"}`，不重发审批。
+本机 DSH 也支持 `bypassPermissions`。仅在蜂巢请求 ID 与本轮用户消息匹配且 `approval/asked` 与当前连接的 `approval/request` 对应同一工具及调用 ID 时，插件才通过 `$events/result` 单次答复 `allowed-once`。用户问答和其他调用者的请求保持原样。
+本机 Codex 支持 `auto` 和 `full-access`。建群时若明确选择完全访问，`thread/start` 必须同时确认关闭沙箱及免审批，否则不发送开场消息。席位切换也需要 Codex 确认。
+建群请求 `room-open` 的 `agents` 和可选的 `first` 各限 1 至 16 项，`modes` 按所选成员的完整地址指定初始权限。
+仅群主连接可通过 `room-seat-mode {room,seat,mode}` 修改本机成员权限，切换原生模式须等待成员空闲。群记录用 `seat.mode` 表示初始模式，
+用 `seatMode {seat,mode}` 通知已生效的切换。外部成员限默认模式，不能通过群记录发起切换。
+未指定 `first` 且未开启 `each` 时，只有第一个席位开场。显式指定地址会选中所有同地址席位。开场分派后返回 `{room}`，个别发送失败通过群记录 `trouble` 报告，不自动重发。
+`room-stop {room}` 暂停，`room-delete {room}` 释放当前连接的群成员，群记录和索引发布 `deleted: true`。删除标记仅在当前连接内有界保留，不删除后端会话历史。
+`room-seat-remove {room,seat}` 和 `room-seat-rebind {room,seat,agent?,session?,cwd?,mode?}` 分别发布 `seatRemove` 和 `seatRebind`。重绑本机席位时须空闲，指定的历史会话键必须匹配目标后端且未在本连接打开。外部成员不接受会话键或提权。
+同一会话的自动审批串行提交，每次仅允许一次，撤销或失败后停止后续自动审批，不重试结果未知的决定。
+跨设备时，Host 跟随当前手机声明的邻居索引、本机已邀请该设备的群和本机已验证的访客邀请。邻居身份由手机转述，不作为授权依据。
+群数据只接收对应成员的回复、错误和匹配当前分派版本的任务结果或进度，按记录 ID 去重。
+仅有转发帧不能触发本机任务、权限变更或审批。两台 Remote 显式配置访客密钥后，群主可在 `hive` 索引中附带 `invite {revision,seats,proof}`，其中每项为席位 ID、目标连接节点、后端和绑定 ID。只有目标为本连接且通过校验的席位会跟随群主的 `t/<room>`。
+`proof` 是 HMAC-SHA256 的小写十六进制值，输入为 UTF-8 编码的 JSON 数组，前缀为 `["remote-hive-v1",owner,room]`。邀请追加 `["seats",revision,seats]`。群主记录追加 `[revision,clock,id]`，再追加 `["say",to,say]`、`["assign",task,assignment,title]` 或 `["stop"]`。只接受来自该群主且 `by=you` 的新记录，文字消息还须 `start=false`、无 `about` 且明确选中本席。重读旧流不会重新派发。访客只在本机配置的工作区新建默认权限会话，通过自己的群流返回回复和任务结果。
+流关闭后原节点的读者失效。混合读写端点不自动重试。未启用时两个端点均拒绝。外层 RPC 和加密协议不变。
+
 Harness Remote 固定白名单允许官方 CoT 翻译插件的 `cotTranslation/limits` 与
 `cotTranslation/translate` unary 调用；不开放该命名空间的其他方法或 stream。
 Host 必须启用对应官方插件，原生 Gateway 的不可用或翻译失败结果原样返回。
@@ -1194,8 +1244,8 @@ Session Reference、只读 `directoryPicker/list`、单次调用 `directoryPicke
 endpoints、只读 `remoteAccess/follow`，以及 Gateway 内部的 `$events` 和
 `$events/result`。明确禁止 `directoryPicker/pick`、
 `session/openWorkspacePath`、Settings/native open、动态 Cordis package/source/runtime 操作、
-Agent Preset copy/delete 和任何未列出的 endpoint。对于智能体协作（Agent Team），固定 allowlist 仅包含 `agentTeams/setEnabled` 一个 unary 端点，不按 `agentTeams/*` 命名空间开放其他方法，且禁止经 `harness.remote.stream.open` 打开。endpoint 必须命中代码内固定集合，不能
-根据 Typert registry 动态扩张。Harness 的目录列表可返回 `canCreateDirectory: true`。此时 Client 可单次调用 `directoryPicker/createDirectory`，传入 `{ args: { path, name } }`，在现有绝对父目录下创建一个未占用名称的子目录并返回绝对路径字符串。该操作不注册工作区，不自动重放。
+Agent Preset copy/delete 和任何未列出的 endpoint。对于智能体协作（Agent Team），固定 allowlist 仅包含 `agentTeams/setEnabled` 一个 unary 端点，不按 `agentTeams/*` 命名空间开放其他方法，且禁止经 `harness.remote.stream.open` 打开。内置 endpoint 必须命中代码内固定集合，不能
+根据 Typert registry 动态扩张。Host 本机可按 §25 第 7 项为第三方插件追加精确的一元调用，不能放行本机专属、账号、插件管理、桌面控制或通用文件系统接口。Harness 的目录列表可返回 `canCreateDirectory: true`。此时 Client 可单次调用 `directoryPicker/createDirectory`，传入 `{ args: { path, name } }`，在现有绝对父目录下创建一个未占用名称的子目录并返回绝对路径字符串。该操作不注册工作区，不自动重放。
 
 Harness 0.2.3-alpha.4 的 `models/catalog`、`models/initializeDefaultModel`、
 `desktopFiles/canOpen` 和 `desktopFiles/applications` 对应既有会话端点，仅接受 unary。
@@ -1498,7 +1548,13 @@ Codex 专用 API。Host 通过 `acp.enabled` 和 `acp.backends` 独立配置 Cur
 读取不得取得或转移 live session owner。Pi / Claude / OpenCode 使用独立 history reader，
 不向 live stream 重放历史。`session/load`、Prompt、cancel、模型切换、审批和工具的既有
 归属与权限检查保持不变。若上游回放提供模型目录，响应可附带 `models`，其结构与
-`dsh/sessionModels` 响应一致。
+`dsh/sessionModels` 响应一致；若上游回放提供 `usage_update`，响应可附带 `contextUsage: { used, size }`。
+主交互进程在后端宣告 `sessionCapabilities.resume` 时可内部改用 `session/resume` 恢复会话（不重放历史），
+独立历史 reader 仍始终调用 `session/load`；`AntigravityNativeAcpClient` 采用延迟鉴权确认（`deferAuthConfirmation`），
+在真实会话调用成功或返回鉴权错误前保持 `authStatus: "unknown"`。
+Host 声明 `agent.acp.fork.message.v1` 时，`session/fork` 支持可选参数 `messageId`（1–256 字符非空且不含 `\r\n\0`）：
+`antigravity` 后端将其映射为上游 `_meta.jetbrains.air.fork.messageId` 精确按轮次分叉；不支持的后端收到 `messageId`
+时必须 fail-closed 返回 `METHOD_NOT_ALLOWED`，不得静默退回整会话分叉。
 
 OpenCode 原生归档要求 `agent.acp.opencode.archive.v1`。`dsh/sessionArchive` 的严格参数
 为 `{ backend: "opencode", sessionId: nativeId }`，不接受 Client cwd、URL 或附加 payload。
@@ -2172,7 +2228,7 @@ Control 和 RPC 的错误码字段均接受非空扩展字符串。子系统扩�
 4. TLS/WSS 不能替代 Noise secure channel。
 5. Client 不能请求通用 shell/filesystem RPC 绕过 Harness；原生 terminal、loopback 与经 capability 协商的 `workspace.upload.v1` 各自遵循固定边界。上传只写入 Host 为当前会话验证的根目录，不接受 Client 目标路径。
 6. Permission 只能映射 Harness 当前 request，默认 fail closed。
-7. `harness.remote.call.endpoint`、`codex.app.call.method` 与 `agent.acp.call.method` 必须命中各自编译期固定 allowlist；禁止通过对象反射、Typert/Cordis registry、service 名或任意 endpoint 扩权。
+7. `harness.remote.call.endpoint`、`codex.app.call.method` 与 `agent.acp.call.method` 必须命中各自编译期固定 allowlist；禁止通过对象反射、Typert/Cordis registry、service 名或任意 endpoint 扩权。唯一有界例外：Host 所有者可在本机显式批准精确 `<namespace>/<method>` 的第三方 Harness 一元端点（手动 `remoteRpcAllowlist` 与按包保存的 `remoteRpcPluginGrants` 默认为空，合计最多 64 条）。插件开关只批准用户确认的端点快照，调用时须复核包归属，注册表变化不得自动增加授权。内置命名空间、`$events*`、流、transfer 与插件管理路由始终拒绝，附加白名单仅适用于 unary `harness.remote.call`，不适用于 `openStream`，且远程客户端不得修改。
 8. 当前 Harness v1 只允许 Remote `allow_once`/`deny`，不得伪造 session grant。
 9. Device revoke 使 token、membership 和现有 connection 失效。
 10. 重放/乱序/身份不匹配的 secure frame 必须拒绝。
@@ -2403,7 +2459,7 @@ The additive `transport.webrtc.resume.v1` contract is specified in
 
 ## Device pairing v1
 
-The full Server and Remote plugin implement phone confirmation followed by one local Host code submission. New Hosts accept incoming connections only. See the [pairing contract and mobile integration](device-pairing-v1.md). This capability is not available in the bundled minimal `apps/server`; unsupported Servers fail closed.
+The full Server and the self-hosted `apps/server` support phone confirmation followed by one local Host code submission. On `apps/server`, at least one device must already have an active registration under the configured Web account. Pairing grants access only to the confirmed pair and never creates a separate `device_only` account on that Server. New Hosts accept incoming connections only. See the [pairing contract and mobile integration](device-pairing-v1.md).
 
 ### Remote official attachment uploads
 

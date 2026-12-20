@@ -29,7 +29,7 @@ OPTIONS = {
 }
 SCHEMA = {"type": "object", "additionalProperties": False, "required": list(CHECKS),
           "properties": {s: {"type": "string", "enum": values} for s, values in OPTIONS.items()}}
-PROMPT = """Use the installed $dsh-e2e skill on haru, testing the exact checked-out HARU_TARGET_SHA.
+PROMPT = """Use the installed $dsh-e2e skill on this runner, testing the exact checked-out HARU_TARGET_SHA.
 Before building, read AGENTS.md and docs/CONTRIBUTING.zh.md. Select Node satisfying the
 checked-out packages/tui/package.json engines and pnpm from root packageManager;
 put both on PATH for every build and runtime command, not only the initial shell.
@@ -45,6 +45,10 @@ Test saving the server URL, disabling and restoring application network access. 
 the app actually loses access and recovers against the same healthy LAN endpoint.
 Verify actual LAN and forced Relay, session creation/rename/readback by ID, and automatic
 recovery of the original foreground app after a Server restart with the same session ID.
+Expand the app's network details to verify the active connection, not the probe
+order. Require LAN and a matching local WebRTC candidate pair for the LAN check.
+P2P, TURN and Relay do not count as LAN. Verify actual Server relay after switching.
+Keep addresses, identifiers, UI dumps and credentials out of reports and logs.
 Clean up all run resources and verify closed ports. {device_cleanup}
 Before each stage send a standalone progress message containing exactly the stage key
 from the schema. On observing a failure immediately emit STAGE=failed:reason as a
